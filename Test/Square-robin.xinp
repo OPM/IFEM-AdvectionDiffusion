@@ -3,7 +3,7 @@
 <simulation>
 
   <!-- General - geometry definitions !-->
-  <geometry dim="2" sets="true" Lx="2" Ly="2"X0="-1 -1">
+  <geometry dim="2" sets="true" Lx="2" Ly="2" X0="-1 -1">
     <raiseorder patch="1" u="1" v="1"/>
     <refine patch="1" u="3" v="3"/>
   </geometry>
