@@ -202,6 +202,49 @@ TEST_CASE("TestAdvectionDiffusionAnaSolSource.Parse2D")
 }
 
 
+TEST_CASE("TestAdvectionDiffusionAnaSolSource.Diffusivity2D")
+{
+  tinyxml2::XMLDocument doc;
+  doc.Parse("<anasol type=\"expression\" autodiff=\"true\">"
+            "<primary>sin(2*x)*sin(y)</primary>"
+            "</anasol>");
+  AnaSol aSol(doc.RootElement(), true);
+  aSol.setupSecondarySolutions();
+  VecFuncExpr U("x*y | sin(x)*cos(y)");
+
+  auto Tx  = [](const Vec3& X) { return 2*cos(2*X.x)*sin(X.y); };
+  auto Txx = [](const Vec3& X) { return -4*sin(2*X.x)*sin(X.y); };
+  auto Ty  = [](const Vec3& X) { return sin(2*X.x)*cos(X.y); };
+  auto Tyy = [](const Vec3& X) { return -sin(2*X.x)*sin(X.y); };
+  auto u   = [](const Vec3& X) { return X.x*X.y; };
+  auto v   = [](const Vec3& X) { return sin(X.x)*cos(X.y); };
+
+  // A diffusivity varying in space, -div(kappa*grad T), and the same with
+  // the Prandtl-Rayleigh scaling, which fixes it at one
+  const bool prra = GENERATE(false, true);
+  CAPTURE(prra);
+  tinyxml2::XMLDocument pdoc;
+  pdoc.Parse(prra ? "<fluidproperties type=\"prandtlrayleigh\" Pr=\"2.0\" Ra=\"3.0\">"
+                    "<kappa type=\"expression\">1.0 + 0.5*x</kappa>"
+                    "</fluidproperties>"
+                  : "<fluidproperties>"
+                    "<kappa type=\"expression\">1.0 + 0.5*x</kappa>"
+                    "</fluidproperties>");
+  AD::FluidProperties props;
+  props.parse(pdoc.RootElement());
+  AD::AdvectionDiffusionAnaSolSource source(aSol,U,props,nullptr,true);
+
+  for (const double x : {1.0, 2.0})
+    for (const double y : {3.0, 4.0}) {
+      Vec3 X(x,y);
+      const double kappa = prra ? 1.0 : 1.0 + 0.5*x;
+      const double dKdx = prra ? 0.0 : 0.5;
+      REQUIRE_THAT(source(X), WithinRel(-kappa*(Txx(X) + Tyy(X)) - dKdx*Tx(X) +
+                                        u(X)*Tx(X) + v(X)*Ty(X)));
+    }
+}
+
+
 TEST_CASE("TestAdvectionDiffusionAnaSolSource.ParseReaction2D")
 {
   tinyxml2::XMLDocument doc;

@@ -69,10 +69,16 @@ public:
   //! \brief Return mass and advection constant according to scaling.
   double getMassAdvectionConstant() const;
 
-  //! \brief Returns the diffusion constant acccording to scaling.
+  //! \brief Returns the diffusion constant according to scaling.
   double getDiffusionConstant(const Vec3& X) const;
 
-  //! \brief Returns the reaction constant acccording to scaling.
+  //! \brief Returns the gradient of the diffusion constant according to
+  //! scaling.
+  //! \details Zero unless the diffusivity is a function, and with the
+  //! Prandtl-Rayleigh scaling, which fixes the diffusion constant at one.
+  Vec3 getDiffusionGradient(const Vec3& X) const;
+
+  //! \brief Returns the reaction constant according to scaling.
   double getReactionConstant(const Vec3& X) const;
 
   //! \brief Get thermal expansion term
