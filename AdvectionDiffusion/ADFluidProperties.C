@@ -120,6 +120,15 @@ double FluidProperties::getDiffusionConstant(const Vec3& X) const
 }
 
 
+Vec3 FluidProperties::getDiffusionGradient(const Vec3& X) const
+{
+  if (scaling == PR_RA || !kappaF)
+    return Vec3();
+
+  return kappaF->gradient(X);
+}
+
+
 double FluidProperties::getReactionConstant(const Vec3& X) const
 {
   if (scaling == PR_RA)

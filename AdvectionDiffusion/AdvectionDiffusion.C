@@ -366,8 +366,7 @@ bool AdvectionDiffusionNorm::evalInt (LocalIntegral& elmInt,
       double f = hep.source ? (*hep.source)(X) : 0.0;
       Vec3 U = hep.getAdvectionVelocity(fe, X);
       double react = hep.reaction ? (*hep.reaction)(X) : 0.0;
-      if (hep.getFluidProperties().kappaFunc())
-        hess += dT*hep.getFluidProperties().kappaFunc()->gradient(X);
+      hess += dTh*hep.getFluidProperties().getDiffusionGradient(X);
       double res = f + hess - U*dTh - react*Th;
       double kk;
       if (hep.useModifiedElmSize()) {

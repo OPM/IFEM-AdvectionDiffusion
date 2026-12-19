@@ -49,8 +49,7 @@ Real AdvectionDiffusionAnaSolSource::evaluate (const Vec3& X) const
   const SymmTensor d2T = T.hessian(X);
 
   Real result = -props.getDiffusionConstant(X) * d2T.trace();
-  if (props.kappaFunc())
-    result -= dT*props.kappaFunc()->gradient(X);
+  result -= dT*props.getDiffusionGradient(X);
 
   const Vec3 u = adVel(X);
   result += props.getMassAdvectionConstant()*(u*dT);
