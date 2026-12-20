@@ -11,8 +11,11 @@
 //==============================================================================
 
 #include "ADFluidProperties.h"
+#include "IFEM.h"
 #include <tinyxml2.h>
 
+#include <iostream>
+#include <sstream>
 #include <string>
 
 #include "Vec3.h"
@@ -79,4 +82,47 @@ TEST_CASE("TestADFluidProperties.DiffusionGradient")
   prra.parse(rdoc.RootElement());
   REQUIRE_THAT(prra.getDiffusionConstant(X), WithinRel(1.0));
   REQUIRE(prra.getDiffusionGradient(X).length() == 0.0);
+}
+
+
+TEST_CASE("TestADFluidProperties.TurbulentDiffusion")
+{
+  // The eddy diffusivity nut/Prt in the units of the diffusion constant,
+  // which are those of a conductivity with the physical scaling
+  tinyxml2::XMLDocument pdoc;
+  pdoc.Parse("<fluidproperties rho=\"2.0\" kappa=\"3.0\" C=\"4.0\" Prt=\"0.8\"/>");
+  AD::FluidProperties physical;
+  physical.parse(pdoc.RootElement());
+  REQUIRE_THAT(physical.getTurbulentPrandtlNumber(), WithinRel(0.8));
+  REQUIRE_THAT(physical.getTurbulentDiffusionConstant(0.1),
+               WithinRel(2.0*4.0*0.1/0.8));
+
+  tinyxml2::XMLDocument rdoc;
+  rdoc.Parse("<fluidproperties type=\"prandtlrayleigh\" Pr=\"2.0\" Ra=\"3.0\"/>");
+  AD::FluidProperties scaled;
+  scaled.parse(rdoc.RootElement());
+  REQUIRE_THAT(scaled.getTurbulentPrandtlNumber(), WithinRel(0.85));
+  REQUIRE_THAT(scaled.getTurbulentDiffusionConstant(0.1),
+               WithinRel(0.1/0.85));
+}
+
+
+TEST_CASE("TestADFluidProperties.PrintTurbulentPrandtl")
+{
+  // The turbulent Prandtl number is only printed when it is used
+  AD::FluidProperties props;
+  auto&& printed = [&props]()
+  {
+    std::stringstream str;
+    IFEM::cout.setStream(str);
+    props.printLog();
+    IFEM::cout.setStream(std::cout);
+    return str.str().find("Turbulent Prandtl number") != std::string::npos;
+  };
+
+  REQUIRE_FALSE(props.isTurbulent());
+  REQUIRE_FALSE(printed());
+  props.setTurbulent(true);
+  REQUIRE(props.isTurbulent());
+  REQUIRE(printed());
 }

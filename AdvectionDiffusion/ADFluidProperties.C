@@ -31,7 +31,8 @@
 namespace AD {
 
 FluidProperties::FluidProperties() :
-  rho(1.0), kappa(1.0), alpha(1.0), C(1.0), Ra(1.0), Pr(1.0), scaling(PHYSICAL)
+  rho(1.0), kappa(1.0), alpha(1.0), C(1.0), Ra(1.0), Pr(1.0), Prt(0.85),
+  turbulent(false), scaling(PHYSICAL)
 {
 }
 
@@ -57,6 +58,7 @@ void FluidProperties::parse (const tinyxml2::XMLElement* elem)
   utl::getAttribute(elem,"kappa",kappa);
   utl::getAttribute(elem,"Ra",Ra);
   utl::getAttribute(elem,"Pr",Pr);
+  utl::getAttribute(elem,"Prt",Prt);
   const tinyxml2::XMLElement* raf = elem->FirstChildElement("rayleigh");
   if (raf) {
     utl::getAttribute(raf,"type",RaFdef.type);
@@ -95,6 +97,8 @@ void FluidProperties::printLog() const
     else
       IFEM::cout << RaFdef.def;
   }
+  if (turbulent)
+    IFEM::cout << "\n\t\t\tTurbulent Prandtl number, Prt = " << Prt;
   IFEM::cout << std::endl;
 }
 
