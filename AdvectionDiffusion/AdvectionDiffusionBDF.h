@@ -103,6 +103,10 @@ public:
   TimeIntegration::Method getTimeMethod() const override { return timeMethod; }
 
 protected:
+  //! \brief Returns the element nodal turbulent viscosity.
+  //! \details Empty unless the dependency is on the same basis.
+  const Vector& getElementNut(const LocalIntegral& A) const override;
+
   bool      ALEformulation; //!< Formulation switch (STANDARD or ALE)
   TimeIntegration::BDF bdf; //!< BDF helper class
   TimeIntegration::Method timeMethod; //!< Time integration method

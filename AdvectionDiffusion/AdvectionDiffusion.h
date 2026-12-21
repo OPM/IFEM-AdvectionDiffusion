@@ -28,6 +28,8 @@
 #include <memory>
 #include <string>
 
+class Field;
+
 
 /*!
   \brief Class representing the integrand of the Advection-Diffusion problem.
@@ -246,7 +248,7 @@ public:
   //! as time-dependent.
   bool canReuseLinearOperator() const
   {
-    if (uFields[0] || uFields[1])
+    if (uFields[0] || uFields[1] || nut || !nutv.empty())
       return false;
     if (Uad && !Uad->isConstant())
       return false;
@@ -269,6 +271,10 @@ public:
   virtual bool deSerialize(const std::map<std::string,std::string>&,
                            const std::string&) { return true; }
 
+  //! \brief Registers where we can inject a mixed-basis scalar field.
+  //! \details The turbulent (eddy) viscosity of a RANS model, for the
+  //! turbulent heat flux, if the integrand has registered its vector.
+  void setNamedField(const std::string& name, Field* field) override;
   //! \brief Registers where we can inject a mixed-basis vector field.
   void setNamedFields(const std::string&, Fields*) override;
 
@@ -282,7 +288,28 @@ public:
   //! \brief Evaluates current advection velocity in a point.
   Vec3 getAdvectionVelocity(const FiniteElement& fe, const Vec3& X) const;
 
+  //! \brief Returns the turbulent viscosity field, if it is current.
+  //! \details A field made from a dependency is stale once the simulator
+  //! has cleared the nodal values of the dependency, which it does without
+  //! handing over a new field.
+  const Field* getNutField() const;
+
+  //! \brief Returns the turbulent diffusion constant in a point.
+  //! \param[in] fe Finite element data of the integration point
+  //! \param[in] elmInt Local integral of the element, which holds the nodal
+  //! turbulent viscosity of a dependency on the same basis
+  //! \param[out] grad Gradient of the turbulent diffusion constant, if wanted
+  //! \details Zero without a turbulent viscosity.
+  double getTurbulentDiffusionConstant(const FiniteElement& fe,
+                                       const LocalIntegral& elmInt,
+                                       Vec3* grad = nullptr) const;
+
 protected:
+  //! \brief Returns the element nodal turbulent viscosity.
+  //! \details Empty unless the dependency is on the same basis
+  //! and the integrand gathers it.
+  virtual const Vector& getElementNut(const LocalIntegral&) const;
+
   //! \brief Add SUPG stabilization terms to element matrices.
   //! \param elMat Element matrices
   //! \param[in] fe Finite element data of current integration point
@@ -345,6 +372,9 @@ protected:
 
   std::array<Vector,2> velocity; //!< The advecting velocity field
   std::array<std::unique_ptr<Fields>,2> uFields; //!< Externally provided velocity fields
+  Vector nutv; //!< Nodal turbulent viscosity of a RANS model, on the patch
+  std::unique_ptr<Field> nut; //!< Turbulent viscosity of a RANS model
+  bool nutTied = false; //!< True if \a nut interpolates \a nutv of a dependency
 
   friend class AdvectionDiffusionNorm;
 };
