@@ -35,6 +35,9 @@ AdvectionDiffusionBDF::AdvectionDiffusionBDF (unsigned short int n,
   ALEformulation = useALE;
   primsol.resize(1+TimeIntegration::Steps(method));
   registerVector("grid velocity", &ux);
+  // The turbulent heat flux of a RANS model is assembled here only.
+  // The simulator hands the field over only with a vector of its name.
+  registerVector("turbulent viscosity", &nutv);
 }
 
 
@@ -56,12 +59,26 @@ bool AdvectionDiffusionBDF::initElement (const std::vector<int>& MNPC,
   if (ALEformulation && ierr == 0)
     ierr = utl::gather(MNPC,nsd,ux,A.vec[primsol.size()+velocity.size()]);
 
+  // A turbulent viscosity on the same basis has no field, only nodal values
+  if (!this->getNutField() && !nutv.empty() && ierr == 0) {
+    A.vec.resize(nfield+1);
+    ierr = utl::gather(MNPC,1,nutv,A.vec.back());
+  }
+
   if (ierr == 0)
     return true;
 
   std::cerr <<" *** AdvectionDiffusionBDF::initElement: Detected "
             << ierr <<" node numbers out of range."<< std::endl;
   return false;
+}
+
+
+const Vector& AdvectionDiffusionBDF::getElementNut (const LocalIntegral& A) const
+{
+  static const Vector empty;
+  const size_t idx = primsol.size() + velocity.size() + (ALEformulation ? 1 : 0);
+  return idx < A.vec.size() ? A.vec[idx] : empty;
 }
 
 
@@ -103,9 +120,16 @@ bool AdvectionDiffusionBDF::evalInt (LocalIntegral& elmInt,
     theta += -props.getMassAdvectionConstant()*bdf[1+t]/time.dt*val;
   }
 
+  // The turbulent heat flux of a RANS model adds an eddy diffusivity,
+  // the gradient of which enters the SUPG residual
+  Vec3 dKappaT;
+  const double kappaT = stab == SUPG
+                      ? this->getTurbulentDiffusionConstant(fe, elMat, &dKappaT)
+                      : this->getTurbulentDiffusionConstant(fe, elMat);
+
   double tau=0;
   if (stab == SUPG)
-    tau = StabilizationUtils::getTauPt(time.dt, props.getDiffusivity(),
+    tau = StabilizationUtils::getTauPt(time.dt, props.getDiffusivity() + kappaT,
                                        Vector(U[0].ptr(),nsd), fe.G);
 
   // Integrate source, if defined
@@ -117,7 +141,8 @@ bool AdvectionDiffusionBDF::evalInt (LocalIntegral& elmInt,
   }
 
   double timeCoef = timeMethod == TimeIntegration::THETA ? 0.5 : 1.0;
-  double mu = props.getDiffusionConstant(X)*timeCoef;
+  const double kappa = props.getDiffusionConstant(X) + kappaT;
+  double mu = kappa*timeCoef;
   double s = props.getMassAdvectionConstant()*bdf[0]/time.dt;
   double r = reaction ? props.getReactionConstant(X)*(*reaction)(X) : 0.0;
 
@@ -160,9 +185,13 @@ bool AdvectionDiffusionBDF::evalInt (LocalIntegral& elmInt,
       elMat.A[0](i,j) += advect*fe.detJxW;
 
       if (stab == SUPG) {
-        // Diffusion
+        // Diffusion, -div(kappa grad N_j), with the gradient of the eddy
+        // diffusivity
         double laplace = -fe.d2NdX2.trace(j);
-        elMat.eMs(i,j) += (props.getDiffusionConstant(X)*laplace+advect+
+        double dKappadN = 0.0;
+        for (size_t k = 1; k <= nsd; ++k)
+          dKappadN += dKappaT[k-1]*fe.dNdX(j,k);
+        elMat.eMs(i,j) += (kappa*laplace-dKappadN+advect+
                            (props.getMassAdvectionConstant()*bdf[0]/time.dt+r)*
                             fe.N(j))*convI;
       }

@@ -15,6 +15,7 @@
 
 #include "AnaSol.h"
 #include "ElmNorm.h"
+#include "Field.h"
 #include "Fields.h"
 #include "FiniteElement.h"
 #include "Vec3Oper.h"
@@ -261,6 +262,21 @@ bool AdvectionDiffusion::finalizeElement (LocalIntegral& A)
 }
 
 
+void AdvectionDiffusion::setNamedField (const std::string& name, Field* field)
+{
+  // Only the integrands that assemble the turbulent heat flux register
+  // the turbulent viscosity, so the others ignore it, also in the norms
+  if (name == "turbulent viscosity" && this->getNamedVector(name)) {
+    nut.reset(field);
+    // The simulator fills the nodal values of a dependency before it hands
+    // the field over, and clears them without a new field
+    nutTied = !nutv.empty();
+  }
+  else
+    this->IntegrandBase::setNamedField(name, field);
+}
+
+
 void AdvectionDiffusion::setNamedFields (const std::string& name, Fields* field)
 {
   if (name == "velocity1")
@@ -282,6 +298,56 @@ Vec3 AdvectionDiffusion::getAdvectionVelocity (const FiniteElement& fe,
     return (*Uad)(X);
 
   return Vec3();
+}
+
+
+const Field* AdvectionDiffusion::getNutField () const
+{
+  return nutTied && nutv.empty() ? nullptr : nut.get();
+}
+
+
+const Vector& AdvectionDiffusion::getElementNut (const LocalIntegral&) const
+{
+  static const Vector empty;
+  return empty;
+}
+
+
+double AdvectionDiffusion::getTurbulentDiffusionConstant (const FiniteElement& fe,
+                                                          const LocalIntegral& elmInt,
+                                                          Vec3* grad) const
+{
+  const Vector& eNut = this->getElementNut(elmInt);
+  if (grad)
+    *grad = Vec3();
+
+  // A dependency on a different basis comes as a field,
+  // one on the same basis only as nodal values
+  double nutp = 0.0;
+  RealArray dnut;
+  if (const Field* field = this->getNutField(); field) {
+    nutp = field->valueFE(fe);
+    if (grad) {
+      Vector g;
+      field->gradFE(fe, g);
+      dnut = g;
+    }
+  }
+  else if (!eNut.empty()) {
+    nutp = fe.N.dot(eNut);
+    if (grad)
+      fe.dNdX.multiply(eNut, dnut, true);
+  }
+  else
+    return 0.0;
+
+  // The diffusion constant is linear in the turbulent viscosity
+  const double scale = props.getTurbulentDiffusionConstant(1.0);
+  if (grad)
+    *grad = scale*Vec3(dnut);
+
+  return scale*nutp;
 }
 
 
@@ -325,9 +391,12 @@ bool AdvectionDiffusionNorm::evalInt (LocalIntegral& elmInt,
   ElmNorm& pnorm = static_cast<ElmNorm&>(elmInt);
   const AdvectionDiffusion& hep = static_cast<const AdvectionDiffusion&>(myProblem);
 
-  // Evaluate the FE temperature and thermal conductivity at current point
+  // Evaluate the FE temperature and thermal conductivity at current point,
+  // with the eddy diffusivity of a turbulence model
   double Th = fe.N.dot(elmInt.vec.front());
-  double kappa = hep.getFluidProperties().getDiffusionConstant(X);
+  Vec3 dKappaT;
+  double kappa = hep.getFluidProperties().getDiffusionConstant(X) +
+                 hep.getTurbulentDiffusionConstant(fe, elmInt, &dKappaT);
 
   // Evaluate the FE heat flux vector, gradU = dNdX^T * eV
   RealArray gradT;
@@ -366,7 +435,7 @@ bool AdvectionDiffusionNorm::evalInt (LocalIntegral& elmInt,
       double f = hep.source ? (*hep.source)(X) : 0.0;
       Vec3 U = hep.getAdvectionVelocity(fe, X);
       double react = hep.reaction ? (*hep.reaction)(X) : 0.0;
-      hess += dTh*hep.getFluidProperties().getDiffusionGradient(X);
+      hess += dTh*(hep.getFluidProperties().getDiffusionGradient(X) + dKappaT);
       double res = f + hess - U*dTh - react*Th;
       double kk;
       if (hep.useModifiedElmSize()) {
@@ -463,7 +532,8 @@ std::string AdvectionDiffusionNorm::getName (size_t i, size_t j,
   if (i > 1) {
     if (hep.doResidualNorm()) {
       n = res;
-      if (j == 3 && hep.getFluidProperties().kappaFunc())
+      if (j == 3 && (hep.getFluidProperties().kappaFunc() ||
+                     hep.getNutField() || !hep.nutv.empty()))
         j = 5;
     } else
       n = rec;

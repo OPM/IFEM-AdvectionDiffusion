@@ -35,6 +35,7 @@ ifem_add_test_app(
   NAME
     AdvectionDiffusion
   SOURCES
+    ${PROJECT_SOURCE_DIR}/Test/TestAdvectionDiffusionBDF.C
     ${PROJECT_SOURCE_DIR}/Test/TestAdvectionDiffusionNorm.C
     ${PROJECT_SOURCE_DIR}/Test/TestAdvectionDiffusionSource.C
     ${PROJECT_SOURCE_DIR}/Test/TestFluidProperties.C
